@@ -6,7 +6,7 @@ import SimulatedBanner from '../components/SimulatedBanner'
 import { findPacketByCode, verifyPacketHash, type OriginPacket } from '../engine/packet'
 import { formatMoney } from '../lib/format'
 import { verifyUrl } from '../lib/verifyUrl'
-import { useAllEvents, useOperations } from '../store/OperationsContext'
+import { useAllEvents, useOperations, useVerifyEvents } from '../store/OperationsContext'
 
 const dateFmt = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
 const formatDate = (iso: string) => dateFmt.format(new Date(iso))
@@ -19,9 +19,16 @@ type ConsentStatus = 'vigente' | 'expirado' | 'revocado'
  */
 export default function Verify() {
   const { code = '' } = useParams()
-  const events = useAllEvents()
+  // Siempre todos los datos (ejemplo + confirmados). Un paquete emitido en modo demo limpio se calculó
+  // sobre [evt-07, ...confirmados]; si no aparece en el conjunto completo, se busca también ahí.
+  const allEvents = useVerifyEvents()
+  const modeEvents = useAllEvents()
   const { consents, revokeConsent } = useOperations()
-  const packet = useMemo(() => findPacketByCode(code, events), [code, events])
+  const { packet, events } = useMemo(() => {
+    const full = findPacketByCode(code, allEvents)
+    if (full) return { packet: full, events: allEvents }
+    return { packet: findPacketByCode(code, modeEvents), events: modeEvents }
+  }, [code, allEvents, modeEvents])
   const hashOk = packet ? verifyPacketHash(packet, events) : false
   const [now] = useState(() => Date.now())
 

@@ -13,6 +13,26 @@ export interface QuoteToEventsInput {
   accounts?: Account[];
   /** epoch ms; inyectable para tests. */
   now?: number;
+  /** Prefijo de los ids de evento (por defecto rootTraceId). Necesario si varias operaciones comparten huella. */
+  operationId?: string;
+  /** Encadena la operación a una huella existente (mismo rootTraceId en vez de una huella nueva). */
+  chainTo?: ChainTarget;
+}
+
+/** Punto de enganche en una huella existente: su último evento y su huella de origen. */
+export interface ChainTarget {
+  parentEventId: string;
+  originFingerprint: string;
+}
+
+/** Último evento de la huella `rootTraceId` (por timestamp) y su originFingerprint. */
+export function chainTargetFor(rootTraceId: string, events: TraceEvent[]): ChainTarget | undefined {
+  const own = events
+    .filter((e) => e.rootTraceId === rootTraceId)
+    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  const last = own[own.length - 1];
+  if (!last) return undefined;
+  return { parentEventId: last.id, originFingerprint: own[0].originFingerprint };
 }
 
 /** Evento que fondeó la cuenta origen: el abono más reciente, priorizando ingresos laborales. */
@@ -37,7 +57,8 @@ function intermediateAccount(hop: PaymentRail, avoid: string[], accounts: Accoun
  * por parentEventId. Ninguno cuenta como ingreso nuevo: es dinero que ya era de la usuaria.
  */
 export function quoteToTraceEvents(input: QuoteToEventsInput): TraceEvent[] {
-  const { quote, fromAccountId, toAccountId, rootTraceId, existingEvents, accounts = ACCOUNTS, now = Date.now() } = input;
+  const { quote, fromAccountId, toAccountId, rootTraceId, existingEvents, accounts = ACCOUNTS, now = Date.now(), chainTo } = input;
+  const operationId = input.operationId ?? rootTraceId;
   const byId = (id: string) => accounts.find((a) => a.id === id);
   const origin = byId(fromAccountId);
   const destination = byId(toAccountId);
@@ -45,13 +66,14 @@ export function quoteToTraceEvents(input: QuoteToEventsInput): TraceEvent[] {
 
   const funding = findFundingEvent(fromAccountId, existingEvents);
   const originFingerprint =
+    chainTo?.originFingerprint ??
     funding?.originFingerprint ?? `FP-${origin.taxIdType}-${origin.taxId.replace(/\D/g, '')}-OP-${rootTraceId}`;
   const usdCop = getMidRate('USD', 'COP');
 
   const events: TraceEvent[] = [];
   let current = origin;
   let valor = quote.montoOrigen;
-  let parentEventId: string | null = funding?.id ?? null;
+  let parentEventId: string | null = chainTo ? chainTo.parentEventId : (funding?.id ?? null);
 
   quote.route.hops.forEach((hop, i) => {
     const isLast = i === quote.route.hops.length - 1;
@@ -63,7 +85,7 @@ export function quoteToTraceEvents(input: QuoteToEventsInput): TraceEvent[] {
     const neto = (valor - fee) * mid * (1 - hop.spreadBps / 10000);
     const cls = classifyMovement({ kind: 'account', account: current }, { kind: 'account', account: next });
     const eventType = cls.eventType ?? 'own_account_transfer';
-    const id = `${rootTraceId}-h${i + 1}`;
+    const id = `${operationId}-h${i + 1}`;
 
     events.push({
       id,

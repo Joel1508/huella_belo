@@ -7,7 +7,6 @@ import { quoteRoutes } from '../engine/quote'
 import { formatEta, formatMoney, formatPct, formatRate } from '../lib/format'
 import { Waterfall, type ConfirmLocationState } from './Simulator'
 import { newRootTraceId, useAllEvents, useOperations } from '../store/OperationsContext'
-import { quoteToTraceEvents } from '../engine/operation'
 import { buildOriginPacket, type OriginPacket } from '../engine/packet'
 
 const CANCEL_REASONS = ['Costo alto', 'No entiendo el costo', 'Tarda mucho', 'Otro'] as const
@@ -26,7 +25,7 @@ function recordCancelReason(reason: string, quote: Quote) {
 export default function Confirm() {
   const navigate = useNavigate()
   const state = useLocation().state as ConfirmLocationState | null
-  const { addConfirmedQuote, grantConsent } = useOperations()
+  const { addConfirmedQuote, draftEvents, grantConsent } = useOperations()
   const allEvents = useAllEvents()
 
   const [quote, setQuote] = useState<Quote | null>(state?.quote ?? null)
@@ -34,7 +33,7 @@ export default function Confirm() {
   const [reviewed, setReviewed] = useState(false)
   const [rootTraceId, setRootTraceId] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
-  // El rootTraceId se reserva antes de confirmar para poder mostrar el código HUE-XXXX en la referencia.
+  // El id de operación se reserva antes de confirmar para poder mostrar el código HUE-XXXX en la referencia.
   const [draftRootTraceId] = useState(newRootTraceId)
   const [attachPacket, setAttachPacket] = useState(true)
   const [showPreview, setShowPreview] = useState(false)
@@ -44,18 +43,14 @@ export default function Confirm() {
   const previewPacket = useMemo<OriginPacket | null>(() => {
     if (!quote || !state || rootTraceId) return null
     try {
-      const draft = quoteToTraceEvents({
-        quote,
-        fromAccountId: state.form.originId,
-        toAccountId: state.form.destinationId,
-        rootTraceId: draftRootTraceId,
-        existingEvents: allEvents,
-      })
-      return buildOriginPacket(draftRootTraceId, [...allEvents, ...draft])
+      // En modo demo limpio el borrador se encadena a la huella de evt-07 (rootTraceId distinto del draft).
+      const draft = draftEvents(quote, state.form.originId, state.form.destinationId, draftRootTraceId)
+      if (draft.length === 0) return null
+      return buildOriginPacket(draft[0].rootTraceId, [...allEvents, ...draft])
     } catch {
       return null
     }
-  }, [quote, state, rootTraceId, draftRootTraceId, allEvents])
+  }, [quote, state, rootTraceId, draftRootTraceId, allEvents, draftEvents])
 
   useEffect(() => {
     if (rootTraceId) return

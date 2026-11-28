@@ -94,7 +94,7 @@ export function quoteRoutes(routes: Route[], montoOrigen: number, options: Quote
 
 /** Copia ordenada de mayor a menor neto; a igual neto, menos saltos primero. */
 export function sortQuotesByNeto(quotes: Quote[]): Quote[] {
-  return [...quotes].sort((a, b) => b.neto - a.neto || a.registrosGenerados - b.registrosGenerados);
+  return [...quotes].sort((a, b) => Math.round(b.neto) - Math.round(a.neto) || a.registrosGenerados - b.registrosGenerados);
 }
 
 export function isFragmented(quote: Quote): boolean {

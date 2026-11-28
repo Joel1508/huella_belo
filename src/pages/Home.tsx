@@ -14,10 +14,12 @@ import {
   Sparkles,
   TrendingUp,
   Layers,
+  RotateCcw,
+  Eraser,
   type LucideIcon,
 } from 'lucide-react'
 import { ACCOUNTS } from '../data/accounts'
-import { useAllEvents } from '../store/OperationsContext'
+import { useAllEvents, useOperations } from '../store/OperationsContext'
 import { incomeSummary } from '../engine/income'
 import { formatMoney, formatPct } from '../lib/format'
 import ClassificationBadge from '../components/ClassificationBadge'
@@ -41,6 +43,7 @@ const dateFmt = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short
 
 export default function Home() {
   const events = useAllEvents()
+  const { mode, startCleanDemo, restoreSampleData } = useOperations()
   const summary = useMemo(() => incomeSummary(events), [events])
   const recent = useMemo(
     () => [...events].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).slice(0, 6),
@@ -70,6 +73,20 @@ export default function Home() {
         >
           <Send size={18} /> Simular un envío <ArrowRight size={18} />
         </Link>
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/60">
+          {mode === 'limpio' ? (
+            <>
+              <span className="rounded-full border border-white/30 px-2 py-0.5 text-white/80">Demo en limpio</span>
+              <button type="button" onClick={restoreSampleData} className="inline-flex items-center gap-1 hover:text-white hover:underline">
+                <RotateCcw size={12} /> Restaurar datos de ejemplo
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={startCleanDemo} className="inline-flex items-center gap-1 hover:text-white hover:underline">
+              <Eraser size={12} /> Empezar demo en limpio
+            </button>
+          )}
+        </div>
       </section>
 
       {/* Cuentas */}

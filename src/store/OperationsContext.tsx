@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Quote, TraceEvent } from '../types'
 import { TRACE_EVENTS } from '../data/events'
-import { quoteToTraceEvents } from '../engine/operation'
+import { chainTargetFor, quoteToTraceEvents } from '../engine/operation'
 import { CONSENT_DAYS } from '../engine/packet'
 
 /** Consentimiento de la titular para compartir un Paquete de Origen (por código HUE-XXXX). */
@@ -11,10 +11,56 @@ export interface PacketConsent {
   revokedAt?: string
 }
 
-interface OperationsContextValue {
+export type DemoMode = 'normal' | 'limpio'
+
+/** Evento base del modo demo limpio: el ingreso laboral de noviembre. */
+export const CLEAN_DEMO_BASE_ID = 'evt-07'
+const CLEAN_BASE_EVENTS = TRACE_EVENTS.filter((e) => e.id === CLEAN_DEMO_BASE_ID)
+const DEMO_STORAGE_KEY = 'huella.demo'
+
+interface StoredDemo {
+  mode: DemoMode
   confirmedEvents: TraceEvent[]
+}
+
+function loadDemo(): StoredDemo {
+  let stored: StoredDemo = { mode: 'normal', confirmedEvents: [] }
+  try {
+    const raw = sessionStorage.getItem(DEMO_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StoredDemo>
+      stored = {
+        mode: parsed.mode === 'limpio' ? 'limpio' : 'normal',
+        confirmedEvents: Array.isArray(parsed.confirmedEvents) ? parsed.confirmedEvents : [],
+      }
+    }
+  } catch {
+    // Sin almacenamiento disponible: se arranca con los datos de ejemplo.
+  }
+  // /?demo=limpio activa el modo; si ya estaba activo (p. ej. una recarga) conserva lo confirmado.
+  const wantsClean = new URLSearchParams(window.location.search).get('demo') === 'limpio'
+  if (wantsClean && stored.mode !== 'limpio') stored = { mode: 'limpio', confirmedEvents: [] }
+  return stored
+}
+
+function baseEventsFor(mode: DemoMode): TraceEvent[] {
+  return mode === 'limpio' ? CLEAN_BASE_EVENTS : TRACE_EVENTS
+}
+
+interface OperationsContextValue {
+  mode: DemoMode
+  /** Empieza el modo demo limpio: solo evt-07 como base y sin operaciones confirmadas. */
+  startCleanDemo: () => void
+  /** Vuelve al modo normal con los datos de ejemplo. */
+  restoreSampleData: () => void
+  confirmedEvents: TraceEvent[]
+  /**
+   * Eventos que generaría la operación. En modo limpio se encadenan a la huella de evt-07 (mismo
+   * rootTraceId, parentEventId = último evento de esa huella, mismo originFingerprint).
+   */
+  draftEvents: (quote: Quote, fromAccountId: string, toAccountId: string, operationId: string) => TraceEvent[]
   /** Registra una operación confirmada por la usuaria y devuelve su rootTraceId. */
-  addConfirmedQuote: (quote: Quote, fromAccountId: string, toAccountId: string, rootTraceId?: string) => string
+  addConfirmedQuote: (quote: Quote, fromAccountId: string, toAccountId: string, operationId?: string) => string
   consents: Record<string, PacketConsent>
   grantConsent: (code: string) => void
   revokeConsent: (code: string) => void
@@ -27,21 +73,53 @@ export function newRootTraceId(): string {
 }
 
 export function OperationsProvider({ children }: { children: ReactNode }) {
-  const [confirmedEvents, setConfirmedEvents] = useState<TraceEvent[]>([])
+  const [demo, setDemo] = useState<StoredDemo>(loadDemo)
+  const { mode, confirmedEvents } = demo
 
-  const addConfirmedQuote = useCallback(
-    (quote: Quote, fromAccountId: string, toAccountId: string, rootTraceId: string = newRootTraceId()) => {
-      const events = quoteToTraceEvents({
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demo))
+    } catch {
+      // Persistencia opcional; la demo sigue funcionando en memoria.
+    }
+  }, [demo])
+
+  const startCleanDemo = useCallback(() => setDemo({ mode: 'limpio', confirmedEvents: [] }), [])
+  const restoreSampleData = useCallback(() => {
+    // Quita ?demo=limpio para que una recarga no vuelva a activar el modo limpio.
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('demo')) {
+      url.searchParams.delete('demo')
+      window.history.replaceState(window.history.state, '', url)
+    }
+    setDemo({ mode: 'normal', confirmedEvents: [] })
+  }, [])
+
+  const draftEvents = useCallback(
+    (quote: Quote, fromAccountId: string, toAccountId: string, operationId: string) => {
+      const existingEvents = [...baseEventsFor(mode), ...confirmedEvents]
+      const anchor = mode === 'limpio' ? CLEAN_BASE_EVENTS[0] : undefined
+      const rootTraceId = anchor?.rootTraceId ?? operationId
+      return quoteToTraceEvents({
         quote,
         fromAccountId,
         toAccountId,
         rootTraceId,
-        existingEvents: [...TRACE_EVENTS, ...confirmedEvents],
+        operationId,
+        existingEvents,
+        chainTo: anchor ? chainTargetFor(anchor.rootTraceId, existingEvents) : undefined,
       })
-      setConfirmedEvents((prev) => [...prev, ...events])
-      return rootTraceId
     },
-    [confirmedEvents],
+    [mode, confirmedEvents],
+  )
+
+  const addConfirmedQuote = useCallback(
+    (quote: Quote, fromAccountId: string, toAccountId: string, operationId: string = newRootTraceId()) => {
+      const events = draftEvents(quote, fromAccountId, toAccountId, operationId)
+      setDemo((prev) => ({ ...prev, confirmedEvents: [...prev.confirmedEvents, ...events] }))
+      return events[0]?.rootTraceId ?? operationId
+    },
+    [draftEvents],
   )
 
   const [consents, setConsents] = useState<Record<string, PacketConsent>>({})
@@ -66,8 +144,18 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ confirmedEvents, addConfirmedQuote, consents, grantConsent, revokeConsent }),
-    [confirmedEvents, addConfirmedQuote, consents, grantConsent, revokeConsent],
+    () => ({
+      mode,
+      startCleanDemo,
+      restoreSampleData,
+      confirmedEvents,
+      draftEvents,
+      addConfirmedQuote,
+      consents,
+      grantConsent,
+      revokeConsent,
+    }),
+    [mode, startCleanDemo, restoreSampleData, confirmedEvents, draftEvents, addConfirmedQuote, consents, grantConsent, revokeConsent],
   )
   return <OperationsContext.Provider value={value}>{children}</OperationsContext.Provider>
 }
@@ -78,8 +166,17 @@ export function useOperations(): OperationsContextValue {
   return ctx
 }
 
-/** Eventos mock + operaciones confirmadas en esta sesión. Fuente única para todas las páginas. */
+/**
+ * Eventos base del modo actual + operaciones confirmadas. Fuente para Home, Huella, Reporte y Confirmar.
+ * En modo limpio la base es solo el ingreso de noviembre (evt-07).
+ */
 export function useAllEvents(): TraceEvent[] {
+  const { mode, confirmedEvents } = useOperations()
+  return useMemo(() => [...baseEventsFor(mode), ...confirmedEvents], [mode, confirmedEvents])
+}
+
+/** Todos los datos de ejemplo + confirmados, sin importar el modo. Fuente de /verificar. */
+export function useVerifyEvents(): TraceEvent[] {
   const { confirmedEvents } = useOperations()
   return useMemo(() => [...TRACE_EVENTS, ...confirmedEvents], [confirmedEvents])
 }
