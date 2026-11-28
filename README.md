@@ -5,7 +5,7 @@
 
 ## El problema
 
-Millones de personas en LATAM cobran en dólares digitales y luego mueven ese dinero a cuentas *fiat* y entre sus propias cuentas. En ese camino:
+Miles de personas en LATAM cobran en dólares digitales y luego mueven ese dinero a cuentas *fiat* y entre sus propias cuentas. En ese camino:
 
 1. **Se pierde la trazabilidad del origen.** Cada banco ve un abono aislado: no sabe que viene de un pago laboral del exterior vinculado al RUT del titular, y genera revisiones, soportes extra o rechazos.
 2. **Aparece el doble conteo.** Un traslado entre cuentas propias se ve igual que un ingreso nuevo, e infla el ingreso aparente frente a bancos y reportes tributarios.
