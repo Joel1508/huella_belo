@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowRight,
   ArrowRightLeft,
   BadgeCheck,
   Briefcase,
+  FileCheck2,
   Fingerprint,
   Repeat,
   Send,
@@ -15,7 +16,8 @@ import { ACCOUNTS } from '../data/accounts'
 import { COUNTERPARTIES } from '../data/counterparties'
 import { getTraces, type Trace as TraceData } from '../engine/trace'
 import { formatMoney, formatRate } from '../lib/format'
-import { useAllEvents } from '../store/OperationsContext'
+import { useAllEvents, useOperations } from '../store/OperationsContext'
+import { buildOriginPacket } from '../engine/packet'
 
 const EVENT_ICON: Record<TraceEventType, LucideIcon> = {
   labor_income: Briefcase,
@@ -116,7 +118,7 @@ export default function Trace() {
 
         <section>
           {selected ? (
-            <TraceTimeline trace={selected} />
+            <TraceTimeline trace={selected} events={events} />
           ) : (
             <div className="rounded-2xl border border-slate-200 bg-surface p-6 text-center text-slate-600">
               No se encontró la huella <code className="font-mono">{rootTraceId}</code>.{' '}
@@ -131,15 +133,32 @@ export default function Trace() {
   )
 }
 
-function TraceTimeline({ trace }: { trace: TraceData }) {
+function TraceTimeline({ trace, events }: { trace: TraceData; events: TraceEvent[] }) {
   const n = trace.flat.length
   const ids = new Set(trace.events.map((e) => e.id))
+  const navigate = useNavigate()
+  const { grantConsent } = useOperations()
+
+  const generatePacket = () => {
+    const packet = buildOriginPacket(trace.rootTraceId, events)
+    grantConsent(packet.code)
+    navigate(`/verificar/${packet.code}`)
+  }
 
   return (
     <div className="space-y-4">
       <div className="rounded-2xl bg-gradient-to-b from-[#0b0620] via-[#2a1380] to-brand p-5 text-white">
-        <div className="flex items-center gap-2 text-sm opacity-80">
-          <Fingerprint size={16} /> originFingerprint
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm opacity-80">
+            <Fingerprint size={16} /> originFingerprint
+          </div>
+          <button
+            type="button"
+            onClick={generatePacket}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-white/30 hover:bg-white/25"
+          >
+            <FileCheck2 size={14} /> Generar Paquete de Origen
+          </button>
         </div>
         <code className="mt-1 block break-all font-mono text-lg font-semibold">{trace.originFingerprint}</code>
         <p className="mt-2 text-sm opacity-90">

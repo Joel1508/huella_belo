@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { Home, Calculator, Fingerprint, FileBarChart, Info } from 'lucide-react'
+import { Home, Calculator, Fingerprint, FileBarChart } from 'lucide-react'
+import SimulatedBanner from './SimulatedBanner'
 
 const links = [
   { to: '/', label: 'Mi dinero', icon: Home },
@@ -11,10 +12,7 @@ const links = [
 export default function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
-      <div className="sticky top-0 z-40 bg-amber-50/95 backdrop-blur border-b border-amber-200 text-amber-800 text-[11px] sm:text-xs px-4 py-1.5 sm:py-2 flex items-center gap-2 justify-center text-center">
-        <Info size={14} className="shrink-0" />
-        Prototipo con datos simulados. No constituye asesoría tributaria ni integración real con DIAN/bancos.
-      </div>
+      <SimulatedBanner />
 
       <header className="px-4 pt-4">
         <div className="max-w-6xl mx-auto h-14 px-4 sm:px-5 flex items-center justify-between rounded-full border border-slate-200 bg-surface/80 backdrop-blur">

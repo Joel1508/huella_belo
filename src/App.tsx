@@ -5,6 +5,7 @@ import Simulator from './pages/Simulator'
 import Confirm from './pages/Confirm'
 import Trace from './pages/Trace'
 import Report from './pages/Report'
+import Verify from './pages/Verify'
 
 export default function App() {
   return (
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/huella/:rootTraceId" element={<Trace />} />
         <Route path="/reporte" element={<Report />} />
       </Route>
+      <Route path="/verificar/:code" element={<Verify />} />
     </Routes>
   )
 }
