@@ -57,6 +57,19 @@ function accountOption(a: Account) {
   return `${a.label} · ${a.provider} (${a.currency})`
 }
 
+const COUNTRY_LABEL: Record<string, string> = { CO: 'Colombia', LATAM: 'Regional (LATAM)' }
+const countryLabel = (code: string) => COUNTRY_LABEL[code] ?? code
+const unique = (xs: string[]) => [...new Set(xs)]
+
+const SELECT_CLASS =
+  'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand'
+
+/** Primera cuenta que cumple el filtro, evitando la cuenta origen si hay alternativa. */
+function firstAccount(filter: (a: Account) => boolean, avoidId: string): Account | undefined {
+  const list = ACCOUNTS.filter(filter)
+  return list.find((a) => a.id !== avoidId) ?? list[0]
+}
+
 export default function Simulator() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -86,6 +99,21 @@ export default function Simulator() {
     ? sorted.map((q) => featured.find((p) => p.quote.routeId === q.routeId) ?? { quote: q })
     : featured
   const selected = sorted.find((q) => q.routeId === selectedId) ?? null
+
+  // País y entidad se derivan de la cuenta destino; cambiarlos elige la primera cuenta que coincida.
+  const countries = unique(ACCOUNTS.map((a) => a.country))
+  const entities = unique(ACCOUNTS.filter((a) => a.country === destination.country).map((a) => a.provider))
+  const destinationOptions = ACCOUNTS.filter(
+    (a) => a.country === destination.country && a.provider === destination.provider,
+  )
+  const changeCountry = (country: string) => {
+    const next = firstAccount((a) => a.country === country, form.originId)
+    if (next) update({ destinationId: next.id })
+  }
+  const changeEntity = (provider: string) => {
+    const next = firstAccount((a) => a.country === destination.country && a.provider === provider, form.originId)
+    if (next) update({ destinationId: next.id })
+  }
 
   const update = (patch: Partial<SimulatorFormState>) => {
     setForm((f) => ({ ...f, ...patch }))
@@ -118,7 +146,7 @@ export default function Simulator() {
           <label className="block">
             <span className="text-sm font-medium text-slate-700">Cuenta origen</span>
             <select
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
+              className={SELECT_CLASS}
               value={form.originId}
               onChange={(e) => update({ originId: e.target.value })}
             >
@@ -129,14 +157,33 @@ export default function Simulator() {
             <span className="text-xs text-slate-400">{origin.accountMask}</span>
           </label>
 
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-sm font-medium text-slate-700">País destino</span>
+              <select className={SELECT_CLASS} value={destination.country} onChange={(e) => changeCountry(e.target.value)}>
+                {countries.map((c) => (
+                  <option key={c} value={c}>{countryLabel(c)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium text-slate-700">Entidad</span>
+              <select className={SELECT_CLASS} value={destination.provider} onChange={(e) => changeEntity(e.target.value)}>
+                {entities.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           <label className="block">
             <span className="text-sm font-medium text-slate-700">Cuenta destino</span>
             <select
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
+              className={SELECT_CLASS}
               value={form.destinationId}
               onChange={(e) => update({ destinationId: e.target.value })}
             >
-              {ACCOUNTS.map((a) => (
+              {destinationOptions.map((a) => (
                 <option key={a.id} value={a.id}>{accountOption(a)}</option>
               ))}
             </select>
@@ -188,6 +235,8 @@ export default function Simulator() {
             )}
           </div>
 
+          <FragmentationAlert sorted={sorted} />
+
           {sorted.length === 0 && !sameAccount && validAmount && (
             <p className="text-sm text-slate-500 bg-surface rounded-2xl border border-slate-200 p-5">
               No hay rutas simuladas entre estas cuentas.
@@ -206,6 +255,35 @@ export default function Simulator() {
             />
           ))}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Aviso general: cuánto cuesta de más y cuántos registros extra genera la ruta fragmentada más barata. */
+function FragmentationAlert({ sorted }: { sorted: Quote[] }) {
+  const best = sorted[0]
+  const fragmented = sorted.filter((q) => isFragmented(q) && q.routeId !== best?.routeId)
+  if (!best || fragmented.length === 0) return null
+  const cheapest = fragmented[0] // `sorted` ya va de mayor a menor neto
+  const extraCost = Math.max(0, best.neto - cheapest.neto)
+  const extraRecords = cheapest.registrosGenerados - best.registrosGenerados
+  const maxHops = Math.max(...fragmented.map((q) => q.registrosGenerados))
+
+  return (
+    <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+      <div>
+        <p className="font-medium">
+          {fragmented.length} {fragmented.length === 1 ? 'ruta fragmentada' : 'rutas fragmentadas'} (hasta {maxHops}{' '}
+          saltos)
+        </p>
+        <p className="mt-0.5">
+          La más barata de ellas te deja {formatMoney(extraCost, best.currencyDestino)} menos
+          {extraRecords > 0 &&
+            ` y genera ${extraRecords} ${extraRecords === 1 ? 'registro extra' : 'registros extra'}`}{' '}
+          frente a la mejor ruta. Cada registro adicional puede leerse como un ingreso nuevo.
+        </p>
       </div>
     </div>
   )
@@ -324,7 +402,13 @@ export function Waterfall({ quote }: { quote: Quote }) {
     (l) => l.concepto === CONCEPTO_BRUTO || l.concepto === CONCEPTO_NETO || Math.abs(l.monto) >= 0.5,
   )
   const pct = (v: number) => (bruto > 0 ? (v / bruto) * 100 : 0)
-  let running = bruto
+  // Saldo restante después de cada costo, precalculado (sin mutar variables al dibujar).
+  const remaining = lines.map((_, i) =>
+    lines
+      .slice(0, i + 1)
+      .filter((l) => l.concepto !== CONCEPTO_BRUTO && l.concepto !== CONCEPTO_NETO)
+      .reduce((acc, l) => acc - Math.abs(l.monto), bruto),
+  )
 
   return (
     <div>
@@ -336,8 +420,7 @@ export function Waterfall({ quote }: { quote: Quote }) {
           let width = pct(line.monto)
           if (!isTotal) {
             const cost = Math.abs(line.monto)
-            running -= cost
-            left = pct(running)
+            left = pct(remaining[i])
             width = Math.max(pct(cost), 0.4)
           }
           return (
